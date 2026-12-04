@@ -1,0 +1,65 @@
+name: Roblox Studio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this build to the configured Roblox place
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roblox-${{ github.event_name == 'workflow_dispatch' && inputs.publish && 'publish' || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check release branch
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Select main to publish the place."
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rojo
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("rokit.toml", "rb"))["tools"]["rojo"].split("@")[1])')
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 -o rojo.zip \
+            "https://github.com/rojo-rbx/rojo/releases/download/v$version/rojo-$version-linux-x86_64.zip"
+          echo "00feb4fa0829a1dd72b49df2639da519a352bfe13cadcd83969e2ba2bb5693c4  rojo.zip" | sha256sum --check
+          unzip -q rojo.zip -d rojo-bin
+          chmod +x rojo-bin/rojo
+          echo "$RUNNER_TEMP/rojo-bin" >> "$GITHUB_PATH"
+
+      - name: Build place
+        run: |
+          mkdir -p build
+          rojo build default.project.json --output build/roblox1.rbxl
+
+      - name: Save place for Studio
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: roblox1-studio
+          path: build/roblox1.rbxl
+          if-no-files-found: error
+
+      - name: Publish to Roblox
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+        env:
+          ROBLOX_PLACE_ID: ${{ vars.ROBLOX_PLACE_ID }}
+          ROBLOX_API_KEY: ${{ secrets.ROBLOX_API_KEY }}
+        run: bash scripts/publish.sh build/roblox1.rbxl
