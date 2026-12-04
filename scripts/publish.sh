@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-place_file=${1:?Pass the built .rbxl file}
+place_file=${1:?Pass the built Roblox place file}
 place_id=${ROBLOX_PLACE_ID:?Set ROBLOX_PLACE_ID in GitHub Actions variables}
 : "${ROBLOX_API_KEY:?Set ROBLOX_API_KEY in GitHub Actions secrets}"
 [[ $place_id =~ ^[1-9][0-9]*$ ]] || { echo "Invalid Place ID" >&2; exit 1; }
-[[ -s $place_file && $place_file == *.rbxl ]] || { echo "Expected a binary .rbxl file" >&2; exit 1; }
+[[ -s $place_file ]] || { echo "Missing or empty place file" >&2; exit 1; }
+case "$place_file" in
+  *.rbxl)  mime=application/octet-stream ;;
+  *.rbxlx) mime=application/xml ;;
+  *) echo "Expected a .rbxl or .rbxlx place file" >&2; exit 1 ;;
+esac
 
 api=https://apis.roblox.com/assets/v1
 header="x-api-key: $ROBLOX_API_KEY"
 request=$(printf '{"assetId":%s,"assetType":"Place","published":true}' "$place_id")
 operation=$(curl --silent --show-error --fail-with-body --max-time 120 \
   --request PATCH --header "$header" --form-string "request=$request" \
-  --form "fileContent=@$place_file;type=application/octet-stream" "$api/assets/$place_id") || {
+  --form "fileContent=@$place_file;type=$mime" "$api/assets/$place_id") || {
   echo "Roblox rejected the upload: $operation" >&2
   exit 1
 }

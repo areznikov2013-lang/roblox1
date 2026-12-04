@@ -1,16 +1,26 @@
-# roblox1
+# Сады призмы
 
-Стартовый проект Roblox Studio с площадкой и точкой появления игрока. GitHub Actions собирает файл `roblox1.rbxl` при изменениях в `main` и в pull request. Публикация запускается вручную.
+Центральный двор с армиллярной сферой соединён пятью мостами с тематическими садами. Выбирай любую арку. Посети все пять садов и вернись во двор, чтобы завершить экспедицию.
 
-## Открыть игру в Studio
+## Открыть карту в Roblox Studio
 
-1. Открой [сборки Roblox Studio](https://github.com/areznikov2013-lang/roblox1/actions/workflows/roblox.yml) и выбери успешный запуск для `main`.
-2. В разделе **Artifacts** скачай `roblox1-studio`, распакуй архив и открой `roblox1.rbxl` в Roblox Studio.
-3. Нажми **Play**. Персонаж появится на площадке.
+1. Скачай [PrismRun.zip](https://github.com/areznikov2013-lang/roblox1/raw/refs/heads/main/PrismRun/PrismRun.zip) и распакуй его.
+2. В Roblox Studio выбери **File → Open from File** и открой **PrismRun.rbxlx**.
+3. Нажми **Play**, чтобы увидеть переливы воды и брызги. Стены, чаши и арки можно редактировать прямо в Studio.
 
-## Разрабатывать через Rojo
+## Изменить и собрать карту
 
-Установи [Rokit](https://github.com/rojo-rbx/rokit), затем выполни команды в терминале на компьютере с Roblox Studio.
+Геометрия садов находится в `PrismRun/build.py`, запись объектов Studio в `PrismRun/place.py`. Правила исследования и клиентские эффекты лежат в соседних Lua-файлах. Для повторной сборки нужен Python 3.
+
+```sh
+python3 PrismRun/build.py
+```
+
+Команда создаёт файл места и обновляет ZIP для скачивания. Добавь изменённые исходники и ZIP в один коммит. GitHub Actions проверяет, совпадает ли карта в архиве с картой из исходников, и сохраняет `PrismRun.rbxlx` как артефакт `roblox1-studio`.
+
+## Отдельный стартовый шаблон Rojo
+
+В `src/` сохранён исходный шаблон с площадкой для экспериментов с Rojo. Чтобы запустить его, установи [Rokit](https://github.com/rojo-rbx/rokit), затем выполни команды в терминале на компьютере с Roblox Studio.
 
 ```sh
 git clone https://github.com/areznikov2013-lang/roblox1.git
@@ -23,7 +33,7 @@ rojo serve
 
 Оставь терминал открытым. Открой собранный файл в Studio и выбери **Plugins → Rojo → Connect**. Изменения файлов появятся в Studio. Серверные скрипты с расширением `.server.luau` хранятся в `src/server/`, клиентские `.client.luau` в `src/client/`, модели мира в `src/world/`.
 
-GitHub собирает мир из файлов репозитория. Чтобы включить модель, созданную вручную в Studio, сохрани её в `src/world/` как `.rbxm` или `.rbxmx` и отправь изменение в Git.
+Rojo собирает шаблон из файлов репозитория. Чтобы включить модель, созданную вручную в Studio, сохрани её в `src/world/` как `.rbxm` или `.rbxmx` и отправь изменение в Git.
 
 ## Подключить публикацию
 

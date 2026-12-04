@@ -1,112 +1,108 @@
--- Session scores and race outcomes belong to the server.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
-local track = workspace:WaitForChild("PrismRun")
-local start = track:WaitForChild("Start")
+local map = workspace:WaitForChild("PrismRun")
+local spawnPoint = map:WaitForChild("Start")
 local rules = require(ReplicatedStorage:WaitForChild("Course"))
+local gardens = rules.readGardens(map)
+local springs = map:WaitForChild("HotSprings"):GetChildren()
+local states = {}
 local random = Random.new()
-local runners = {}
 
-local function clearRun(player, char, message)
-    runners[player] = {character = char, racing = false, finishAt = nil}
+local function begin(player, character, message)
+    states[player] = {character = character, visited = {}, count = 0}
     player:SetAttribute("CrystalAt", 0)
-    player:SetAttribute("RunMessage", message)
-end
-
-local function restart(player, char, message)
-    clearRun(player, char, message)
-    local root = char:FindFirstChild("HumanoidRootPart")
-    if root then
-        char:PivotTo(start.CFrame + Vector3.new(0, 3.5, 0))
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-    end
+    player:SetAttribute("GardenMessage", message)
 end
 
 local function register(player)
-    if runners[player] then return end
+    if states[player] then return end
     local stats = Instance.new("Folder")
     stats.Name = "leaderstats"
-    for _, name in ipairs({"Финиши", "Кристаллы"}) do
+    for _, name in ipairs({"Экспедиции", "Кристаллы"}) do
         local count = Instance.new("IntValue")
         count.Name = name
         count.Parent = stats
     end
     stats.Parent = player
-    player.RespawnLocation = start
-    local function onSpawn(char)
-        clearRun(player, char, "Беги через портал")
-        local human = char:WaitForChild("Humanoid", 10)
-        if human and char == player.Character then human.WalkSpeed = rules.Speed end
+    player.RespawnLocation = spawnPoint
+    local function onSpawn(character)
+        begin(player, character, "Выбери любой сад за аркой")
     end
     player.CharacterAdded:Connect(onSpawn)
-    if player.Character then
-        task.spawn(onSpawn, player.Character)
-    else
-        clearRun(player, nil, "Беги через портал")
-    end
+    onSpawn(player.Character)
 end
 Players.PlayerAdded:Connect(register)
-Players.PlayerRemoving:Connect(function(player) runners[player] = nil end)
+Players.PlayerRemoving:Connect(function(player) states[player] = nil end)
 for _, player in ipairs(Players:GetPlayers()) do register(player) end
 
-local function advance(player, run, now)
-    local char = run.character
-    if not char or player.Character ~= char then return end
+local function sendHome(player, char, root, message)
+    char:PivotTo(spawnPoint.CFrame + Vector3.new(0, 3.5, 0))
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    begin(player, char, message)
+end
+
+local function update(player, state)
+    local char = state.character
+    if not char or char ~= player.Character then return end
     local root = char:FindFirstChild("HumanoidRootPart")
     local human = char:FindFirstChildOfClass("Humanoid")
     if not root or not human or human.Health <= 0 then return end
-    if run.finishAt then
-        if now >= run.finishAt then restart(player, char, "Новый забег") end
-        return
-    end
     local pos = root.Position
-    if pos.Y < rules.FloorY - 8 then
-        restart(player, char, "Ты сорвался. Попробуй ещё раз!")
+    if pos.Y < -6 then
+        sendHome(player, char, root, "Ты снова в центральном дворе")
         return
     end
-    local s = -pos.Z
-    if math.abs(pos.X) > rules.Width / 2 + 1 or pos.Y < rules.FloorY then return end
-    if s >= rules.StartLine and not run.racing then
-        run.racing = true
-        player:SetAttribute("RunMessage", "Доберись до зелёного маяка")
-        if random:NextInteger(1, rules.RareOdds) == 1 then
-            local site = random:NextInteger(1, #rules.Crystals)
-            player:SetAttribute("CrystalAt", site)
-            player:SetAttribute("RunMessage", "На трассе появился редкий кристалл!")
+    local index = rules.locate(gardens, pos)
+    if not index then return end
+    if gardens[index].name == "Forge" and human.FloorMaterial ~= Enum.Material.Air then
+        for _, pool in ipairs(springs) do
+            local dx, dz = pos.X - pool.Position.X, pos.Z - pool.Position.Z
+            -- A cylinder's local X is its thickness; Y is its diameter.
+            if dx*dx + dz*dz < (pool.Size.Y*.5)^2 then
+                sendHome(player, char, root, "Горячий источник! Его можно обойти")
+                return
+            end
         end
     end
-    if not run.racing then return end
-    for _, stripe in ipairs(rules.Lava) do
-        if s >= stripe.s - stripe.depth / 2 and s <= stripe.s + stripe.depth / 2
-            and math.abs(pos.X - stripe.x) < stripe.width / 2
-            and pos.Y <= rules.FloorY + human.HipHeight + root.Size.Y / 2 + 0.6
-            and human.FloorMaterial ~= Enum.Material.Air then
-            restart(player, char, "Лава! Обойди полосу или перепрыгни")
-            return
+    if index == 1 then
+        if state.count == rules.GardenCount then
+            local score = player.leaderstats["Экспедиции"]
+            score.Value = score.Value + 1
+            begin(player, char, "Все пять садов открыты. Можно начать новую прогулку")
+        end
+        return
+    end
+    if not state.visited[index] then
+        if state.count == 0 then
+            player:SetAttribute("GardenMessage", "Исследуй пять садов в любом порядке")
+            if random:NextInteger(1, rules.RareOdds) == 1 then
+                player:SetAttribute("CrystalAt", random:NextInteger(2, #gardens))
+                player:SetAttribute("GardenMessage", "В одном из садов появился редкий кристалл")
+            end
+        end
+        state.visited[index] = true
+        state.count = state.count + 1
+        if state.count == rules.GardenCount then
+            player:SetAttribute("GardenMessage", "Вернись в центральный двор с находками")
         end
     end
-    local site = rules.Crystals[player:GetAttribute("CrystalAt")]
-    if site and (pos - site).Magnitude <= 5 then
+    local special = player:GetAttribute("CrystalAt")
+    if special == index and (pos - gardens[index].site).Magnitude < 4.8 then
+        local crystals = player.leaderstats["Кристаллы"]
+        crystals.Value = crystals.Value + 1
         player:SetAttribute("CrystalAt", 0)
-        player.leaderstats["Кристаллы"].Value = player.leaderstats["Кристаллы"].Value + 1
-        player:SetAttribute("RunMessage", "Редкий кристалл найден!")
-    end
-    if s >= rules.Finish and pos.Y < rules.FloorY + 13 then
-        run.finishAt = now + 3
-        player.leaderstats["Финиши"].Value = player.leaderstats["Финиши"].Value + 1
-        player:SetAttribute("CrystalAt", 0)
-        player:SetAttribute("RunMessage", "Финиш! Через 3 секунды — новый забег")
+        player:SetAttribute("GardenMessage", state.count == rules.GardenCount
+            and "Кристалл найден! Вернись в центральный двор" or "Редкий кристалл найден!")
     end
 end
 
 local elapsed = 0
 RunService.Heartbeat:Connect(function(dt)
     elapsed = elapsed + dt
-    if elapsed < 0.08 then return end
+    if elapsed < .12 then return end
     elapsed = 0
-    local now = os.clock()
-    for player, run in pairs(runners) do advance(player, run, now) end
+    for player, state in pairs(states) do update(player, state) end
 end)
